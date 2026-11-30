@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+local_data/
+hardhat/node_modules/
+hardhat/artifacts/
+hardhat/cache/
+blockchain/local_deployment.json
+blockchain/*_deployment.json.tmp
+.DS_Store
+.env.*
+!.env.example
+.streamlit/secrets.toml
+secret_commit_receipt*.json

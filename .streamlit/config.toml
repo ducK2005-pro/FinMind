@@ -1,0 +1,11 @@
+[theme]
+base="dark"
+primaryColor="#4EE3C2"
+backgroundColor="#090F1D"
+secondaryBackgroundColor="#111D30"
+textColor="#E6F2FF"
+font="Be Vietnam Pro"
+headingFont="Manrope"
+[server]
+headless=true
+runOnSave=true
