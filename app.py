@@ -1,10 +1,7 @@
-# Name: SonLHX
-# Date: 10/11/2026
-# Mô tả: Dashboard mô phỏng tâm lý đám đông chứng khoán bằng Mesa, trò chơi 2/3 và blockchain audit.
+
 import base64
 from dataclasses import asdict, replace
 import json
-import secrets
 from pathlib import Path
 import random
 import pandas as pd
@@ -12,6 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from models.beauty import score_game, reasoning_levels
 from models.market import MODEL_VERSION, Settings, StockMarket, TYPES, metrics, random_group_counts
+from models.comparison import comparison_group_counts
 
 st.set_page_config(page_title='FinMind Lab 4.0', page_icon='📈', layout='wide', initial_sidebar_state='expanded')
 
@@ -104,8 +102,10 @@ def fig_line(df, x, y, name, color='#45DDC4'):
     return fig
 
 @st.cache_data(show_spinner=False)
-def run_cached(count,sessions,seed,share,herd,news,group_counts=None):
-    config=Settings(count=count,sessions=sessions,seed=seed,fomo_share=share,herd=herd,news=news,group_counts=group_counts)
+def run_cached(count,sessions,seed,share,herd,news,group_counts=None,game_enabled=True,model_version=MODEL_VERSION):
+    if model_version != MODEL_VERSION:
+        raise ValueError('Phiên bản mô hình đã thay đổi, hãy chạy lại mô phỏng.')
+    config=Settings(count=count,sessions=sessions,seed=seed,fomo_share=share,herd=herd,news=news,group_counts=group_counts,game_enabled=game_enabled)
     m=StockMarket(config)
     m.run()
     return m.history, m.agent_rows
@@ -114,58 +114,40 @@ def run_cached(count,sessions,seed,share,herd,news,group_counts=None):
 MAX_SEED = 999999
 
 
-def prepare_replay_seed():
-    config = st.session_state.get('simulation_config')
-    if st.session_state['seed_mode'] == 'Dùng seed cố định' and config is not None:
-        st.session_state['replay_seed'] = config.seed if config.seed <= MAX_SEED else 0
-
-
 with st.sidebar:
     st.markdown('<div class="brand"><div class="brand-icon">◈</div><div><div class="brand-title">finmind<span style="color:#50e4c6">.</span></div><div class="brand-sub">LAB 4.0 · RESEARCH STUDIO</div></div></div>',unsafe_allow_html=True)
     st.markdown('<div class="nav-caption">KHÔNG GIAN NGHIÊN CỨU</div>',unsafe_allow_html=True)
     page=st.radio('Điều hướng', ['◫  Mô phỏng thị trường', '⌁  Thí nghiệm đối chứng', '◎  Trò chơi 2/3'], label_visibility='collapsed')
     st.divider()
     st.markdown('<div class="nav-caption">SIMULATION CONTROL</div>',unsafe_allow_html=True)
-    seed_mode = st.radio(
-        'Cách chọn seed', ['Ngẫu nhiên mỗi lần chạy', 'Dùng seed cố định'],
-        key='seed_mode', on_change=prepare_replay_seed,
-    )
     with st.form('simulation_controls'):
-        input_count = st.slider('Số nhà đầu tư', 20, 1000, 20, 20)
-        input_sessions = st.slider('Số phiên giao dịch', 5, 200, 5, 1)
+        input_count = st.slider('Số nhà đầu tư', 20, 200, 20, 20)
+        input_sessions = st.slider('Số phiên giao dịch', 5, 80, 5, 1)
         input_herd = st.slider('Ảnh hưởng đám đông', 0.0, 2.0, 0.0, 0.05)
         input_news = st.slider('Xu hướng tin tức', -1.0, 1.0, 0.0, 0.05)
-        input_seed = 0
-        if seed_mode == 'Dùng seed cố định':
-            if st.session_state.get('replay_seed', 0) > MAX_SEED:
-                st.session_state['replay_seed'] = 0
-            input_seed = st.number_input(
-                'Seed để chạy lại', min_value=0, max_value=MAX_SEED, step=1,
-                key='replay_seed',
-                help='Nhập seed rồi bấm Chạy mô phỏng. Cùng seed và cấu hình sẽ cho cùng kết quả.',
-            )
-        else:
-            st.caption('Seed mới sẽ được tạo khi bạn bấm Chạy mô phỏng.')
+        input_game = st.checkbox('Suy luận chiến lược mua/bán', value=True, key='enable_trading_game',
+                                 help='Tác nhân so sánh lợi ích mua, giữ, bán theo dự đoán hành động của người khác. Chỉ áp dụng sau khi bấm Chạy mô phỏng.')
+        input_seed = st.number_input(
+            'Seed', min_value=0, max_value=MAX_SEED, value=42, step=1,
+            key='manual_simulation_seed',
+            help='Tự nhập seed. Cùng seed, cấu hình và phiên bản mô hình sẽ cho cùng kết quả.',
+        )
         submitted = st.form_submit_button('Chạy mô phỏng', type='primary', use_container_width=True)
-    st.caption('Tỷ trọng 5 nhóm được chọn ngẫu nhiên khi chạy. Tối thiểu 20 nhà đầu tư và 5 phiên.')
+    st.caption('Tỷ trọng 5 nhóm được tạo theo seed bạn nhập. Giữ nguyên seed và cấu hình để chạy lại cùng kết quả. Tối thiểu 20 nhà đầu tư và 5 phiên.')
 
 if submitted:
     run_seed = int(input_seed)
-    if seed_mode == 'Ngẫu nhiên mỗi lần chạy':
-        previous_config = st.session_state.get('simulation_config')
-        run_seed = secrets.randbelow(MAX_SEED + 1)
-        while previous_config is not None and run_seed == previous_config.seed:
-            run_seed = secrets.randbelow(MAX_SEED + 1)
     group_counts = random_group_counts(input_count, run_seed)
     requested_config = Settings(
         count=input_count, sessions=input_sessions, seed=run_seed,
         fomo_share=group_counts[0] / input_count, herd=input_herd, news=input_news,
         group_counts=group_counts,
+        game_enabled=input_game,
     )
     try:
         requested_config.validate()
     except ValueError:
-        st.error('Cần từ 20 đến 1.000 nhà đầu tư và từ 5 đến 200 phiên để chạy mô phỏng.')
+        st.error('Cần từ 20 đến 200 nhà đầu tư và từ 5 đến 80 phiên để chạy mô phỏng.')
         st.stop()
     st.session_state['simulation_config'] = requested_config
 
@@ -179,7 +161,7 @@ if not page.startswith('◎'):
     n, sessions, seed = config.count, config.sessions, config.seed
     share, herd, news = config.fomo_share, config.herd, config.news
     try:
-        rows, agents = run_cached(n, sessions, seed, share, herd, news, config.group_counts)
+        rows, agents = run_cached(n, sessions, seed, share, herd, news, config.group_counts, config.game_enabled, MODEL_VERSION)
         df = pd.DataFrame(rows)
         af = pd.DataFrame(agents)
         stat = metrics(rows)
@@ -197,7 +179,7 @@ if not page.startswith('◎'):
         for kind, count in zip(TYPES, actual_counts)
     ))
     payload = {
-        'model': MODEL_VERSION if config.group_counts is not None else 'finmind-mesa-v3',
+        'model': MODEL_VERSION,
         'investor_types': TYPES,
         'settings': asdict(config), 'history': rows,
     }
@@ -228,11 +210,55 @@ if page.startswith('◫'):
         'mesa_simulation.json', 'application/json',
     )
     st.subheader('Áp lực thị trường qua từng phiên')
+    st.caption('Cột thể hiện ý định đặt lệnh mua/bán và người không đặt lệnh, không phải số giao dịch đã khớp. Một giao dịch luôn có cả bên mua và bên bán. Phiên 0 là trạng thái khởi tạo.')
     f=go.Figure()
     for key,color in [('buy','#36D6AD'),('sell','#F47E90'),('hold','#617A9A')]:
-        f.add_trace(go.Bar(x=df.session,y=df[key],name=key.upper(),marker_color=color))
-    f.update_layout(barmode='stack',template='plotly_dark',height=270,paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',font={'family':'Be Vietnam Pro','color':'#a9c0d9'},margin=dict(l=0,r=0,t=0,b=0),xaxis={'showgrid':False},yaxis={'gridcolor':'#25334B'})
+        label = {'buy':'Muốn mua','sell':'Muốn bán','hold':'Giữ / không hoạt động'}[key]
+        f.add_trace(go.Bar(x=df.session,y=df[key],name=label,marker_color=color))
+    f.update_layout(barmode='stack',template='plotly_dark',height=300,paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',font={'family':'Be Vietnam Pro','color':'#a9c0d9'},margin=dict(l=0,r=0,t=0,b=45),legend={'orientation':'h','y':-.15},xaxis={'showgrid':False},yaxis={'gridcolor':'#25334B'})
     st.plotly_chart(f,use_container_width=True)
+    liquidity = go.Figure()
+    liquidity.add_trace(go.Bar(x=df.session,y=df.volume,name='Cổ phiếu đã khớp',marker_color='#45DDC4'))
+    liquidity.add_trace(go.Scatter(x=df.session,y=df.unfilled_orders,name='Lệnh chưa khớp',line={'color':'#F0C46E'}))
+    liquidity.update_layout(template='plotly_dark',height=230,xaxis_title='Phiên',yaxis_title='Số lượng')
+    st.plotly_chart(liquidity,use_container_width=True)
+    with st.expander('Lý thuyết trò chơi tác động đến giá như thế nào?', expanded=True):
+        st.write('Tác nhân chọn BUY, HOLD, SELL từ thông tin và kỳ vọng riêng. Giá mô phỏng được cập nhật theo mất cân đối mua/bán, tin tức và nhiễu. Lệnh chỉ thực hiện khi có đối ứng.')
+        st.caption('Mỗi người có mức tin đám đông, xác suất hoạt động, tốc độ học và độ trễ thông tin 0–2 phiên riêng. Kỳ vọng đám đông được cập nhật dần từ áp lực đã quan sát và tối đa 8 người quen ở phiên trước; không nhìn trước lựa chọn cùng phiên. Strategic có bậc k từ 1 đến 3: dự đoán người quen ở bậc thấp hơn bằng trạng thái phiên trước rồi giao dịch đón đầu. Không lấy 2/3 nhân vào giá và không giải cân bằng Nash.')
+        st.caption(f'Cơ chế trong lượt đã chạy: {"BẬT" if config.game_enabled else "TẮT — chỉ dùng quy tắc hành vi"}.')
+        selected_session = st.slider('Quan sát phiên', 1, sessions, 1, key='observe_game_session')
+        observed = rows[selected_session]
+        c1,c2,c3 = st.columns(3)
+        c1.metric('TIN TỨC GIẢ LẬP', f"{observed['news']:+.3f}")
+        c2.metric('QUYẾT ĐỊNH KHÁC QUY TẮC BAN ĐẦU', observed['game_changed'])
+        c3.metric('KHỐI LƯỢNG ĐÃ KHỚP', observed['volume'])
+        if config.game_enabled:
+            st.info('Lựa chọn tối ưu theo kỳ vọng chủ quan của người đang hoạt động; kỳ vọng có thể sai và lệnh có thể không được khớp. Không phải kết luận cân bằng Nash.')
+        st.write('Ví dụ tối đa 2 tác nhân mỗi nhóm; ô trống nghĩa là không đủ tiền mua hoặc không có cổ phiếu bán.')
+        st.dataframe(pd.DataFrame(observed['decision_samples']).rename(columns={
+            'id':'Mã', 'type':'Nhóm', 'signal':'Tín hiệu riêng',
+            'expected_crowd':'Dự đoán áp lực người khác', 'behavioral_action':'Ý định ban đầu',
+            'utility_buy':'Lợi ích BUY', 'utility_hold':'Lợi ích HOLD',
+            'utility_sell':'Lợi ích SELL', 'action':'Quyết định cuối',
+            'best_response_gap':'Khoảng cách phản ứng tốt nhất',
+            'active':'Đang hoạt động', 'perceived_news':'Tin tức cảm nhận',
+            'information_delay':'Độ trễ thông tin', 'social_trust':'Mức tin đám đông',
+            'reasoning_level':'Bậc k', 'reasoning_path':'Dự đoán theo bậc',
+            'forecast_return_pct':'Dự báo lợi suất (%)', 'filled':'Đã khớp', 'fill_price':'Giá khớp',
+        }), hide_index=True, use_container_width=True)
+        st.write(f"Phiên {selected_session}: {observed['buy']} lệnh mua, {observed['sell']} lệnh bán, {observed['hold']} người giữ/không hoạt động. "
+                 f"Khớp {observed['volume']} cổ phiếu; {observed['unfilled_orders']} lệnh hết phiên chưa khớp. "
+                 f"Giá theo công thức báo cáo: {observed['price']:.3f}, biến động {observed['return_pct']:+.3f}%. "
+                 f"Đóng góp: cung cầu {observed['demand_component']*100:+.3f}, tin tức {observed['news_component']*100:+.3f}, nhiễu {observed['price_noise']*100:+.3f} điểm %. Tổng được chặn trong ±8%. Giá có thể đổi khi lệnh chưa khớp.")
+        if st.checkbox('So sánh bật/tắt suy luận chiến lược với cùng seed'):
+            comparison, _ = run_cached(n,sessions,seed,share,herd,news,config.group_counts,not config.game_enabled,MODEL_VERSION)
+            comparison_fig = go.Figure()
+            for history, enabled, color in [(rows,config.game_enabled,'#45DDC4'),(comparison,not config.game_enabled,'#F0C46E')]:
+                comparison_fig.add_trace(go.Scatter(x=[r['session'] for r in history], y=[r['price'] for r in history],
+                    name='Bật suy luận chiến lược' if enabled else 'Chỉ quy tắc hành vi', line={'color':color}))
+            comparison_fig.update_layout(template='plotly_dark',height=300,xaxis_title='Phiên',yaxis_title='Giá mô phỏng')
+            st.plotly_chart(comparison_fig,use_container_width=True)
+            st.caption('Hai lượt dùng chung thành phần tác nhân, đặc điểm cá nhân và chuỗi nhiễu. Chênh lệch là tác động trong mô hình với seed này; không phải bằng chứng về thị trường thật. Hai đường có thể trùng nhau khi cơ chế không làm đổi quyết định.')
     st.markdown('<div class="note">Chỉ số và biểu đồ đều do các tác nhân Mesa sinh ra. Đây là thí nghiệm giả lập; giá không phải dữ liệu chứng khoán thật và không dùng để dự báo hay ra quyết định đầu tư.</div>',unsafe_allow_html=True)
 
 
@@ -249,9 +275,12 @@ if page.startswith('◫'):
 
     with st.expander('Cơ chế mô hình Mesa'):
         st.latex(r's_i(t) = f_i(\Delta P_t,\ \text{tin tức},\ \text{định giá},\ \text{tâm lý}) + \epsilon_i')
-        st.latex(r'a_i(t)=\begin{cases}\mathrm{BUY}&s_i>\tau_i\\ \mathrm{SELL}&s_i<-\tau_i\\ \mathrm{HOLD}&|s_i|\leq\tau_i\end{cases}')
-        st.latex(r'r_{t+1}=\operatorname{clip}\left(0.038\frac{B_t-S_t}{N}+0.007\,n_t+\eta_t,\,-0.08,\,0.08\right)')
-        st.caption('Đây là mô hình tạo giá rút gọn theo áp lực lệnh, không phải hệ thống khớp lệnh của sở giao dịch. Lệnh được thực thi với giá cập nhật để đơn giản hóa. Không mô phỏng đối tác khớp lệnh, phí và độ trễ.')
+        st.latex(r'U_i(a,c)=a(0.018s_i+0.008w_i Hc+I_i)-(0.012\tau_i+q_i/4)|a|+0.002H w_i\lambda_i ac')
+        st.latex(r'a_i=\arg\max_{a\in\{-1,0,1\}\;\mathrm{khả\ thi}} U_i(a,c_i)')
+        st.caption('a = -1 bán, 0 giữ, 1 mua; H = h/(1+h), w là mức tin đám đông; I = 0,012 × rủi ro × (tỷ trọng cổ phiếu mục tiêu − hiện tại); q là biên báo giá cá nhân. λ theo nhóm: 1,2; 1; 0; −1; 0,25. Chi phí trong lợi ích là chủ quan, chưa thu phí vào tiền mặt. Các hệ số chưa được hiệu chỉnh bằng dữ liệu thực.')
+        st.latex(r'D_t=(B_t-S_t)/N,\quad r_t=\mathrm{clip}(0.038D_t+0.007n_t+\eta_t,-0.08,0.08)')
+        st.latex(r'P_t=P_{t-1}(1+r_t),\quad \eta_t\sim N(0,0.0045^2)')
+        st.caption('Đây là mô hình giá tổng hợp theo báo cáo, không phải sổ lệnh giới hạn. Mỗi lệnh tối đa 1 cổ phiếu, ghép người mua/bán ngẫu nhiên theo seed tại giá mới; lệnh thiếu đối ứng không thực hiện. Tiền và cổ phiếu được bảo toàn. Giá có thể đổi do nhu cầu chưa được thực hiện, tin tức và nhiễu. Các hệ số là giả định của báo cáo, chưa hiệu chỉnh thực nghiệm. Trò chơi 2/3 trên blockchain giữ nguyên.')
 
 
 elif page.startswith('◎'):
@@ -299,11 +328,11 @@ elif page.startswith('⌁'):
     with c1: low=st.slider('Kịch bản A: FOMO (%)',0,100,10,5)/100
     with c2: high=st.slider('Kịch bản B: FOMO (%)',0,100,70,5)/100
     if low==high: st.warning('Chọn hai tỷ lệ khác nhau để thấy tác động.')
-    a_counts = random_group_counts(n, seed, fomo_share=low)
-    b_counts = random_group_counts(n, seed, fomo_share=high)
-    a,_=run_cached(n,sessions,seed,low,herd,news,a_counts)
-    b,_=run_cached(n,sessions,seed,high,herd,news,b_counts)
-    st.caption('A/B dùng chung seed và tỷ trọng nền giữa Panic, Fundamental, Contrarian, Strategic; số người được làm tròn theo quy mô thị trường.')
+    a_counts = comparison_group_counts(n, low)
+    b_counts = comparison_group_counts(n, high)
+    a,_=run_cached(n,sessions,seed,low,herd,news,a_counts,config.game_enabled,MODEL_VERSION)
+    b,_=run_cached(n,sessions,seed,high,herd,news,b_counts,config.game_enabled,MODEL_VERSION)
+    st.caption('A/B dùng chung seed; phần ngoài FOMO chia đều cho Panic, Fundamental, Contrarian, Strategic theo báo cáo; chênh lệch làm tròn tối đa 1 người.')
     st.dataframe(pd.DataFrame({
         'Nhóm': TYPES, 'Số người A': a_counts, 'Số người B': b_counts,
     }), hide_index=True, use_container_width=True)

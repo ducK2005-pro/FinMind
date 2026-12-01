@@ -1,0 +1,11 @@
+{
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    ".venv": true,
+    "hardhat/node_modules": true,
+    "hardhat/artifacts": true,
+    "hardhat/cache": true,
+    "local_data": true
+  }
+}

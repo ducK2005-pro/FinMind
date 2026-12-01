@@ -1,171 +1,293 @@
-# FinMind Lab 4.0 — Mesa + Hardhat Local + 3 chức năng Blockchain
+# FinMind Lab — Mô phỏng tác động của tâm lý đám đông đến giá cổ phiếu
 
-## Triển khai lên Sepolia trên Windows
+FinMind Lab là ứng dụng phục vụ học tập và nghiên cứu mô phỏng. Dự án sử dụng mô hình đa tác nhân (Agent-Based Model) để quan sát cách các nhà đầu tư có hành vi khác nhau tương tác, hình thành áp lực mua/bán và làm thay đổi giá cổ phiếu giả lập.
 
-Chạy `.\START_SEPOLIA.ps1` từ thư mục chứa `app.py` để nhập RPC và khóa ví
-thử nghiệm, triển khai hai hợp đồng và chạy dashboard tại cổng 8502.
-Xem [hướng dẫn Sepolia](docs/SEPOLIA.md) để chuẩn bị ví, sử dụng mạng và tiếp tục
-một lần triển khai bị gián đoạn.
+## 1. Giới thiệu bài toán
 
-## CHẠY NHANH TRÊN MAC (VS CODE)
+Nhà đầu tư không chỉ dựa vào định giá riêng mà còn có thể phản ứng với xu hướng giá, tin tức và hành động của những người xung quanh. Khi nhiều người cùng mua hoặc bán, mất cân đối cung cầu có thể làm thay đổi diễn biến thị trường.
 
-Cài sẵn **Node.js 20 hoặc 22 LTS**, Python 3.11–3.13 và VS Code. Hardhat và Streamlit chạy trên localhost, không cần ví, ETH thật hoặc kết nối mạng công khai (nhưng cần internet để cài dependencies lần đầu).
+Dự án đặt ra các câu hỏi:
 
-**Mở trọn thư mục `FinMind_Lab_Hardhat_Local` bằng File → Open Folder trong VS Code. Mở BA Terminal riêng:**
+- Mức ảnh hưởng đám đông thay đổi thì quyết định mua, bán, giữ và đường giá thay đổi như thế nào?
+- Thị trường có nhiều nhà đầu tư FOMO khác gì thị trường có ít nhà đầu tư FOMO?
+- Việc dự đoán phản ứng của người khác tác động thế nào đến lựa chọn của nhà đầu tư?
+- Làm thế nào để lưu mã băm của kết quả và kiểm tra lại tính toàn vẹn dữ liệu?
 
-**Terminal 1 — chạy mạng Hardhat:**
+Đầu vào là cấu hình thị trường và seed. Đầu ra gồm đường giá, các chỉ số lợi suất/rủi ro, ý định mua/bán, giao dịch đã khớp và tài sản của từng tác nhân.
 
-```bash
+**Giá, nhà đầu tư và tin tức đều là dữ liệu giả lập. Ứng dụng không cung cấp dự báo hay khuyến nghị đầu tư.**
+
+## 2. Các chức năng chính
+
+| Trang | Chức năng |
+|---|---|
+| Mô phỏng thị trường | Chạy thị trường, xem giá, cơ cấu nhà đầu tư, quyết định theo phiên và tài sản cuối kỳ |
+| Thí nghiệm đối chứng | So sánh hai tỷ trọng FOMO A/B với cùng seed và các tham số chung |
+| Trò chơi 2/3 | Minh họa suy luận chiến lược với đối thủ AI hoặc commit–reveal trên blockchain |
+
+Phần blockchain hỗ trợ Hardhat Local và Ethereum Sepolia: ghi mã băm kết quả, xem nhật ký và kiểm chứng file JSON. Chức năng thống kê nhiều seed và tái lập bảng báo cáo đã được gỡ khỏi phiên bản hiện tại.
+
+## 3. Mô hình mô phỏng
+
+### 3.1. Nhà đầu tư và điều kiện ban đầu
+
+Phiên bản mô hình hiện tại: `finmind-mesa-v7-report`.
+
+- Mỗi nhà đầu tư bắt đầu với **10.000 đơn vị tiền mặt và 100 cổ phiếu**.
+- Giá cổ phiếu ban đầu là **100** theo cấu hình mặc định của mô hình.
+- Định giá riêng được khởi tạo trong khoảng 78–124 khi giá ban đầu là 100.
+- Các cá nhân có mức chú ý, mức tin đám đông, tốc độ học, mức rủi ro và độ trễ thông tin khác nhau.
+- Mỗi người quan sát tối đa 8 người quen; độ trễ thông tin là 0–2 phiên.
+
+| Nhóm | Quy tắc hành vi chính |
+|---|---|
+| FOMO | Phản ứng theo xu hướng giá; mức phản ứng phụ thuộc ảnh hưởng đám đông |
+| Panic | Nhạy với xu hướng và rủi ro khi giá giảm |
+| Fundamental | So sánh giá thị trường với định giá riêng |
+| Contrarian | Có xu hướng phản ứng ngược chiều biến động giá |
+| Strategic | Dự đoán phản ứng của người khác bằng suy luận hữu hạn bậc k |
+
+Ở trang mô phỏng, số người của 5 nhóm được tạo từ seed và làm tròn để tổng bằng quy mô thị trường; một nhóm có thể có 0 người. Ở trang đối chứng, tỷ lệ FOMO do người dùng chọn, số người còn lại chia đều cho 4 nhóm, chênh lệch làm tròn tối đa 1 người.
+
+### 3.2. Một phiên diễn ra như thế nào?
+
+1. Mô hình cập nhật tin tức giả lập và giá trị cơ bản.
+2. Mỗi tác nhân tiếp nhận thông tin theo độ trễ riêng, quan sát hành động trước đó của người quen và cập nhật kỳ vọng đám đông.
+3. Tác nhân tạo tín hiệu theo nhóm hành vi và lựa chọn mua, bán hoặc giữ.
+4. Nếu bật suy luận chiến lược, người đang hoạt động so sánh lợi ích chủ quan của các lựa chọn khả thi.
+5. Mô hình tổng hợp số người muốn mua/bán và tính giá mới.
+6. Ghép người mua với người bán tại giá mới; mỗi người tối đa 1 cổ phiếu trong phiên. Lệnh thiếu đối ứng không được thực hiện.
+7. Lưu lịch sử phiên và trạng thái tác nhân.
+
+Phiên là một bước thời gian của mô hình, không mặc định tương đương một ngày giao dịch thực tế. Phiên 0 là trạng thái khởi tạo.
+
+### 3.3. Công thức giá
+
+```text
+D_t = (B_t - S_t) / N
+r_t = clip(0.038 × D_t + 0.007 × n_t + ε_t, -0.08, 0.08)
+P_t = P_(t-1) × (1 + r_t)
+ε_t ~ Normal(0, 0.0045²)
+```
+
+Trong đó:
+
+- `B_t`, `S_t`: số người đặt ý định mua/bán hợp lệ trong phiên, trước khi ghép giao dịch.
+- `N`: tổng số nhà đầu tư; `D_t` là mất cân đối mua/bán.
+- `n_t`: tin tức giả lập hiện tại, chịu ảnh hưởng của xu hướng tin tức và nhiễu.
+- `ε_t`: nhiễu giá; `clip` giới hạn lợi suất phiên trong khoảng ±8%.
+
+Giá được xác định từ áp lực mua/bán, tin tức và nhiễu; không lấy trung bình giá từ sổ lệnh. Vì vậy giá vẫn có thể đổi khi không có giao dịch khớp. Giao dịch chỉ chuyển tiền và cổ phiếu giữa hai người; tổng tiền và tổng cổ phiếu được bảo toàn.
+
+### 3.4. Ảnh hưởng đám đông và lý thuyết trò chơi
+
+Tham số đám đông tác động vào tín hiệu theo xu hướng của FOMO/Panic và trọng số kỳ vọng đám đông khi tính lợi ích lựa chọn. Trong hàm lợi ích, trọng số này là `h / (1 + h)`, với `h` là ảnh hưởng đám đông.
+
+Tăng `h` có thể thay đổi quyết định, từ đó thay đổi mất cân đối mua/bán và giá. Điều đó không bảo đảm giá luôn tăng hoặc biến động luôn lớn hơn; kết quả còn phụ thuộc cơ cấu tác nhân và thông tin từng phiên.
+
+Nhóm Strategic có bậc `k = 1, 2, 3`. Dự đoán sử dụng trạng thái đã biết của phiên trước, không đọc lựa chọn tương lai. Cơ chế này là suy luận hữu hạn do dự án xây dựng, không phải bằng chứng thị trường đã đạt cân bằng Nash.
+
+Trò chơi 2/3 là minh họa riêng: mỗi người chọn số 0–100, người gần nhất với 2/3 trung bình thắng; đồng hạng được chấp nhận. Không lấy 2/3 nhân vào giá cổ phiếu.
+
+## 4. Công nghệ và thư viện
+
+| Thành phần | Vai trò |
+|---|---|
+| Python, Mesa | Xây dựng mô hình và quản lý tác nhân |
+| Streamlit | Giao diện ứng dụng |
+| Pandas | Xử lý bảng và xuất dữ liệu |
+| Plotly | Biểu đồ tương tác |
+| Web3.py | Kết nối Python với blockchain |
+| Node.js, npm, Hardhat | Biên dịch, triển khai và kiểm thử hợp đồng Solidity |
+| Ethers.js | Gửi giao dịch trong script triển khai và kiểm thử |
+
+Các khoảng phiên bản Python được khai báo trong `requirements.txt` và `requirements_win.txt`; thư viện Node.js được khai báo trong `hardhat/package.json`, cùng bản khóa `package-lock.json`.
+
+## 5. Cài đặt trên Windows
+
+Các lệnh dưới đây chạy trong terminal PowerShell của Antigravity, tại **thư mục chứa `app.py`**.
+
+### 5.1. Chuẩn bị công cụ
+
+Cài Python 3.11, Node.js có npm và Git nếu muốn clone repository. Kiểm tra:
+
+```powershell
+py -3.11 --version
+node --version
+npm --version
+git --version
+```
+
+### 5.2. Tạo môi trường và cài thư viện Python
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements_win.txt
+```
+
+Nếu không có lệnh `py` nhưng `python --version` hiển thị đúng Python đã cài, thay lệnh đầu bằng `python -m venv .venv`.
+
+Các lệnh dùng trực tiếp Python trong `.venv`, không bắt buộc kích hoạt môi trường. File Windows giới hạn Pandas hẹp hơn file `requirements.txt`; dùng đúng file cho hướng dẫn này.
+
+### 5.3. Cài thư viện Hardhat
+
+```powershell
 cd hardhat
-npm install
+npm ci
+npm run compile
+cd ..
+```
+
+`npm ci` cài thư viện theo `package-lock.json`. Nếu chỉ xem mô phỏng thị trường, có thể chạy web sau bước cài Python; để triển khai hoặc dùng blockchain local cần cài thêm phần Hardhat.
+
+## 6. Khởi chạy
+
+### 6.1. Chỉ chạy mô phỏng
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Mở địa chỉ Streamlit in trong terminal, thường là `http://localhost:8501`. Không cần ví hoặc RPC để chạy mô phỏng thị trường. Giữ terminal mở, nhấn `Ctrl+C` để dừng.
+
+### 6.2. Chạy đầy đủ với Hardhat Local
+
+```powershell
+.\START_WINDOWS.ps1
+```
+
+Script khởi động node ở cổng 8545, triển khai hai hợp đồng rồi mở Streamlit. Hardhat Local có chain ID `31337`. Khi khởi động lại node, trạng thái mạng local có thể bị mất và cần triển khai lại.
+
+Nếu PowerShell chặn script, có thể chạy thủ công bằng 3 terminal từ thư mục dự án:
+
+**Terminal 1 — chạy node:**
+
+```powershell
+cd hardhat
 npm run chain
 ```
 
-Giữ terminal này mở. Mạng chạy ở **http://127.0.0.1:8545**, chain ID **31337**.
+**Terminal 2 — chờ node sẵn sàng rồi triển khai:**
 
-**Terminal 2 — biên dịch và triển khai smart contract:**
-
-```bash
+```powershell
 cd hardhat
-npm run compile
 npm run deploy
-npm test
 ```
 
-Nếu Terminal 2 bắt đầu ở thư mục `hardhat` từ trước thì không chạy lại `cd hardhat`. Script deploy tạo file `blockchain/local_deployment.json` cho Python tự đọc. Mỗi lần khởi động lại node Hardhat trắng, **chạy `npm run deploy` lại**.
+**Terminal 3 — mở web:**
 
-**Terminal 3 — chạy dashboard Python:**
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements.txt
-python3 -m streamlit run app.py
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Mở **http://localhost:8501**, vào menu **▣ Blockchain** để sử dụng.
+### 6.3. Chạy với Ethereum Sepolia
 
-### 3 chức năng đã thiết kế
+Chuẩn bị ví thử nghiệm có Sepolia ETH và HTTPS RPC của **Ethereum Sepolia**, chain ID `11155111`. Sau đó chạy:
 
-1. **Ghi & xác minh kết quả Mesa:** Chạy mô phỏng, vào Blockchain → `01 · GHI KẾT QUẢ`, bấm Ghi hash, sau đó bấm Kiểm chứng. Có thể tải file `mesa_experiment.json`.
-2. **Trò chơi 2/3 commit–reveal:** Vào `02 · BEAUTY CONTEST`, tạo vòng, chọn tài khoản số 1, chọn số bí mật và bấm Commit, tải biên nhận JSON; chuyển tài khoản số 2 và số 3 để commit tiếp. Bấm **Đào thêm 8 block** để vào giai đoạn Reveal; chọn lại từng tài khoản, dùng biên nhận của tài khoản tương ứng (upload nếu cần), bấm Reveal; bấm Đào thêm 8 block lần nữa rồi chọn Chốt vòng. Hợp đồng tìm người có số gần 2/3 trung bình nhất, có xử lý đồng hạng.
-3. **Nhật ký thí nghiệm on-chain:** Ở `03 · NHẬT KÝ THÍ NGHIỆM` xem các bản ghi trong hợp đồng, xuất CSV, và tải lại một file JSON để đối chiếu SHA-256.
-
-**Lưu ý:** Biên nhận chứa `salt` bí mật. Giữ riêng, đừng công khai trước khi Reveal. Nếu không Reveal trước hạn, lựa chọn không được tính. `evm_mine` chỉ dùng được trên mạng local.
-
-### Kiểm thử và giới hạn
-
-- `cd hardhat && npm test` để kiểm thử các smart contract.
-- `python3 -m pytest -q` để kiểm thử phần Python (cần cài `pytest`).
-- Hardhat node mặc định dùng tài khoản thử nghiệm công khai; **không chuyển tiền thật vào những tài khoản này**.
-- Blockchain local chỉ tồn tại khi node đang chạy và không lưu vĩnh viễn sau khi khởi động lại từ đầu. Để trình bày lưu trữ bất biến phân tán, cần deploy lên testnet/public chain riêng; bản này dành riêng cho mô phỏng và kiểm chứng trên Hardhat Local.
-- Hash chỉ cho biết dữ liệu có trùng với bản đã ghi; không chứng minh kết quả mô hình có tính dự báo hoặc đúng với thị trường thật.
-
----
-
-Đồ án mô phỏng trò chơi **Beauty Contest 2/3** và tâm lý đám đông chứng khoán bằng mô hình đa tác nhân **Mesa 3.x**, giao diện **Streamlit + Plotly** và cơ chế xác minh kết quả bằng **SHA-256**. Có hợp đồng **Solidity** để ghi hash lên Ethereum Sepolia khi người dùng chủ động triển khai.
-
-## 1. Chạy trên Mac bằng VS Code
-
-1. Giải nén thư mục `FinMind_Lab_3`, kéo thả nguyên thư mục vào VS Code.
-2. Mở Terminal → New Terminal, chạy:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements.txt
-python3 -m streamlit run app.py
+```powershell
+.\START_SEPOLIA.ps1
 ```
 
-3. Truy cập http://localhost:8501 trên máy đó.
+Script yêu cầu RPC và private key qua ô nhập ẩn, kiểm tra mạng/số dư, triển khai hoặc sử dụng lại hợp đồng hợp lệ trong file triển khai, rồi mở web ở `http://localhost:8502`. Trong phần blockchain trên web, chọn **Sepolia**.
 
-Nếu không muốn tạo môi trường ảo:
+- Thông tin nhập được truyền qua biến môi trường của tiến trình, không ghi trực tiếp vào file cấu hình bằng script.
+- Dùng ví thử nghiệm riêng; không chia sẻ private key hoặc seed phrase.
+- Sepolia tự tạo block; không thể dùng nút đào block local để đẩy nhanh thời hạn commit/reveal.
+- Reveal phải được đưa vào block trong thời hạn; bấm nút trước hạn chưa bảo đảm giao dịch kịp xác nhận.
 
-```bash
-python3 -m pip install -r requirements.txt
-python3 -m streamlit run app.py
-```
+Xem hướng dẫn từng bước trong [Cài ví và triển khai Sepolia](docs/HUONG_DAN_CAI_VI_VA_TRIEN_KHAI_SEPOLIA.md) và [Ghi chú Sepolia](docs/SEPOLIA.md).
 
-> Khuyến nghị Python 3.11–3.13. Nếu máy không tải được thư viện, cần kết nối Internet. Phần lớn thư viện không cài sẵn trên Mac.
+## 7. Sử dụng và đọc kết quả
 
-## 2. Giao diện demo
+### Tham số đầu vào
 
-- **Tổng quan:** biểu đồ giá, tỷ trọng nhà đầu tư, áp lực mua/bán, drawdown và volatility.
-- **Trò chơi 2/3:** chọn số nguyên, đối thủ mô phỏng nhiều cấp suy luận, xác định người thắng.
-- **Mô hình Mesa:** 5 nhóm nhà đầu tư, tiền mặt, lượng cổ phiếu, tổng tài sản và hành động.
-- **Phòng thí nghiệm:** so sánh hai tỷ lệ FOMO với cùng seed; xuất dữ liệu CSV.
-- **Blockchain:** ghi và xác minh chuỗi hash cục bộ; Sepolia là chức năng tùy chọn.
+| Tham số | Phạm vi trên giao diện | Ý nghĩa |
+|---|---|---|
+| Số nhà đầu tư | 20–200, bước 20 | Quy mô tác nhân |
+| Số phiên | 5–80 | Số bước thời gian mô phỏng |
+| Ảnh hưởng đám đông | 0–2 | Độ nhạy với xu hướng và kỳ vọng về người khác |
+| Xu hướng tin tức | −1 đến 1 | Thiên hướng của chuỗi tin tức; 0 vẫn có tin tức ngẫu nhiên |
+| Suy luận chiến lược mua/bán | Bật/tắt | Bật so sánh lợi ích mua/giữ/bán; nhóm Strategic dùng độ sâu dự đoán theo chế độ |
+| Seed | 0–999999, mặc định 42 | Điều khiển ngẫu nhiên để tái lập kết quả; số lớn hơn không có nghĩa thị trường mạnh hơn |
 
-## 3. Chi tiết khoa học
+Ứng dụng chỉ chạy mô phỏng khi bấm **Chạy mô phỏng**. Sửa thanh điều khiển chưa làm thay đổi kết quả đã chạy. Cùng seed, cấu hình và phiên bản mô hình cho phép chạy lại cùng kết quả.
 
-- Các agent ra quyết định BUY/SELL/HOLD với các hàm hành vi định sẵn; nhiễu do seed cố định.
-- Giá cập nhật theo mức mất cân đối lệnh + tin tức + nhiễu, được chặn trong ±8%/phiên.
-- Tác nhân có cash/shares, hạn chế bán khống và không vay margin.
-- Việc 'execute' thực hiện theo giá mới như một phép xấp xỉ đơn giản. **Đây không phải sổ lệnh hoặc thị trường có cơ chế khớp lệnh thực**, và không có bảo đảm giao dịch được khớp đủ đối tác.
-- 'Strategic' phỏng theo tâm lý dự đoán số đông; không suy ra bằng cách lấy 2/3 của giá cổ phiếu.
-- Thí nghiệm cần lặp nhiều seed nếu muốn kết luận có ý nghĩa thống kê.
+### Các phần kết quả
 
-## 4. Blockchain Sepolia — tùy chọn, không bắt buộc cho demo
+- **Đường giá:** giá qua từng phiên, bắt đầu từ phiên 0.
+- **Lợi suất:** phần trăm thay đổi so với giá đầu kỳ.
+- **Drawdown lớn nhất:** mức sụt giảm sâu nhất so với đỉnh giá trước đó.
+- **Dao động/phiên:** độ lệch chuẩn mẫu của lợi suất các phiên.
+- **Áp lực thị trường:** số người muốn mua, muốn bán, giữ/không hoạt động; không phải số giao dịch đã khớp.
+- **Khối lượng đã khớp:** số cổ phiếu thực sự chuyển từ người bán sang người mua.
+- **Quan sát phiên:** xem thông tin, kỳ vọng và quyết định của một số tác nhân ở phiên được chọn.
+- **Dữ liệu tác nhân cuối kỳ:** tiền mặt, cổ phiếu và tài sản sau phiên cuối; không thay đổi theo thanh chọn phiên phía trên. `filled` và `fill_price` là tình trạng khớp và giá khớp của riêng phiên cuối.
 
-**Có sẵn mã Solidity nhưng chưa deploy sẵn.** Cơ chế local hash chain không phải blockchain thật.
+Để quan sát riêng tác động của đám đông, chạy cùng seed và cấu hình ở hai mức `h`, rồi so sánh. Trang đối chứng A/B hiện thay đổi **tỷ trọng FOMO**, không phải tự động so sánh hai mức `h`.
 
-1. Mở [Remix](https://remix.ethereum.org), tạo file `SimulationRegistry.sol` theo `blockchain/contracts/SimulationRegistry.sol`.
-2. Compile với Solidity 0.8.20 hoặc phiên bản tương thích.
-3. Kết nối ví testnet trong Remix và deploy lên **Sepolia**. Cần **test ETH** để trả phí.
-4. Trên terminal (không ghi private key vào file code hoặc lên Git):
+### Ghi và kiểm chứng blockchain
 
-```bash
-export SEPOLIA_RPC_URL='https://YOUR_SEPOLIA_RPC'
-export CONTRACT_ADDRESS='0xYOUR_DEPLOYED_CONTRACT_ADDRESS'
-# CHỈ NẾU muốn gửi transaction từ app; dùng ví testnet riêng
-export DEMO_TESTNET_PRIVATE_KEY='0xYOUR_TESTNET_ONLY_PRIVATE_KEY'
-python3 -m streamlit run app.py
-```
+Chạy mô phỏng, chọn mạng và tài khoản, đặt tên thí nghiệm rồi bấm ghi hash. Tải riêng file JSON bằng nút tải dữ liệu; việc ghi hash không tự tải file xuống máy. Sau đó có thể tải lại JSON để đối chiếu mã băm với bản ghi trong hợp đồng.
 
-5. Trong tab Blockchain, nhấn kiểm tra hash, hoặc tích xác nhận trước khi gửi transaction. Sau khi gửi, xem giao dịch trên explorer. Gửi không đồng nghĩa với xác nhận on-chain; mở explorer để kiểm tra trạng thái.
+Hợp đồng lưu mã băm và thông tin bản ghi, không lưu toàn bộ chuỗi mô phỏng. Giao dịch ghi dữ liệu có thể có `Amount = 0 ETH` nhưng vẫn tốn phí gas. Blockchain hỗ trợ kiểm tra tính toàn vẹn, không chứng minh kết quả đúng về kinh tế.
 
-Không dùng private key ví chính, không đưa `.env`, khoá bí mật hoặc seed phrase lên GitHub. Với học phần, có thể chỉ demo local và trình bày Sepolia như phần tích hợp mở rộng.
-
-## 5. Cấu trúc
+## 8. Cấu trúc mã nguồn
 
 ```text
-FinMind_Lab_3/
-├── app.py                        # Dashboard Streamlit 5 trang
-├── models/
-│   ├── beauty.py                 # Lý thuyết trò chơi 2/3
-│   └── market.py                 # Mesa Model + Investor Agent
-├── blockchain/
-│   ├── audit.py                  # Hash chain demo offline
-│   ├── ethereum.py               # Web3.py / Sepolia (tùy chọn)
-│   └── contracts/SimulationRegistry.sol
-├── tests/test_project.py
-├── docs/KICH_BAN_DEMO.md
-├── requirements.txt
-├── START_MAC.command
-└── .streamlit/config.toml
+app.py                         Giao diện, cấu hình và kết nối các chức năng
+models/
+  market.py                    Tác nhân, suy luận, giao dịch và công thức giá
+  comparison.py                Phân bổ nhóm cho đối chứng A/B
+  beauty.py                    Tính kết quả và các bậc suy luận trò chơi 2/3
+blockchain/
+  audit.py                     Mã băm dữ liệu và tiện ích kiểm chứng offline
+  hardhat_local.py             Kết nối Hardhat Local/Sepolia, giao dịch hợp đồng
+  dashboard.py                 Giao diện ghi/kiểm chứng và trò chơi on-chain
+hardhat/
+  contracts/                   FinMindRegistry và BeautyContestCommitReveal
+  scripts/deploy.js            Triển khai hợp đồng, lưu địa chỉ và ABI
+  test/                        Kiểm thử smart contract
+assets/fonts/                  Font được nạp vào giao diện
+.streamlit/config.toml         Cấu hình giao diện Streamlit
+docs/                          Hướng dẫn ví, Sepolia và kịch bản demo
+tests/                         Kiểm thử Python
+requirements_win.txt           Thư viện Python cho Windows
+requirements.txt               Khai báo thư viện Python chung
+START_WINDOWS.ps1              Khởi chạy Hardhat Local và web
+START_SEPOLIA.ps1              Kiểm tra/triển khai Sepolia và mở web
 ```
 
-## 6. Kiểm thử
+File `blockchain/local_deployment.json` hoặc `blockchain/sepolia_deployment.json` chứa địa chỉ và ABI của hợp đồng theo mạng. Không xóa file triển khai Sepolia nếu muốn tiếp tục sử dụng các hợp đồng đã triển khai.
 
-```bash
-python3 -m pip install pytest
-python3 -m pytest -q
+`.venv`, `hardhat/node_modules`, cache và artifacts là môi trường/thư viện hoặc dữ liệu sinh tự động, không phải mã nguồn cần sửa. Một số thư mục này được ẩn trong Explorer theo `.vscode/settings.json`.
+
+## 9. Kiểm thử
+
+Từ thư mục chứa `app.py`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-Nếu Mesa chưa cài, bài test Mesa được skip; các kiểm thử độc lập vẫn chạy. Hãy chạy lại đầy đủ sau khi cài `requirements.txt`.
+Kiểm thử hợp đồng:
 
-## Giao diện phiên bản 3.1 — Financial Research Studio
+```powershell
+cd hardhat
+npm test
+cd ..
+```
 
-Giao diện `app.py` đã được thiết kế lại toàn diện với phong cách Dark Fintech: logo riêng,
-thanh điều hướng 5 trang, header trạng thái, banner hero riêng cho từng trang,
-thẻ chỉ số đồng bộ, vùng biểu đồ Plotly tối màu, bảng và nút xuất dữ liệu.
+Các kiểm thử bao gồm tính tái lập, công thức giá, bảo toàn tiền/cổ phiếu, ràng buộc giao dịch, suy luận bậc k, chia nhóm A/B, mã băm và commit–reveal. Kiểm thử kỹ thuật không thay thế việc đối chiếu mô hình với dữ liệu thị trường thực.
 
-5 trang chức năng:
-1. **Tổng quan thị trường** — KPI, đồ thị giá, cơ cấu tác nhân, lực mua/bán.
-2. **Trò chơi 2/3** — chọn số, đối thủ AI, biểu đồ phân phối, suy luận Nash.
-3. **Mô hình Mesa** — 5 kiểu nhà đầu tư, danh sách tác nhân, công thức hành vi.
-4. **Phòng thí nghiệm** — hai kịch bản FOMO, so sánh đường giá và xuất CSV.
-5. **Blockchain** — hash kết quả, nhật ký kiểm chứng offline, Sepolia testnet.
+## 10. Giới hạn và lưu ý
 
-Không cần thay bất kỳ file Python nào: mở thư mục và chạy `python3 -m streamlit run app.py`.
-Hình ảnh minh họa trước đây không phải giao diện thực thi; bản 3.1 viết layout trực tiếp trong Streamlit.
+- Các hệ số giá, hàm lợi ích và quy tắc hành vi là giả định thiết kế của mô hình; chưa được hiệu chỉnh để dự báo thị trường thực.
+- Dự án có liên hệ với tài chính hành vi và suy luận chiến lược, nhưng không triển khai nguyên vẹn mô hình De Long hoặc thực nghiệm Nagel.
+- Một lần chạy minh họa cơ chế trong cấu hình cụ thể, không đủ để khẳng định tác động thống kê tổng quát. Phiên bản hiện tại không cung cấp p-value hay thống kê tự động nhiều seed.
+- Khi so sánh, giữ nguyên seed, quy mô, số phiên và các tham số khác; chỉ thay biến cần nghiên cứu. Thay seed có thể làm đổi cả cơ cấu nhóm và diễn biến ngẫu nhiên.
+- Không đưa `.env`, `.streamlit/secrets.toml`, private key, seed phrase hay biên nhận commit có salt bí mật lên GitHub. Tài khoản Hardhat công khai chỉ dùng thử nghiệm local.
+- Nếu vừa sửa code mà web vẫn báo lỗi import từ module cũ, dừng Streamlit bằng `Ctrl+C` rồi khởi chạy lại.
+
+Tham khảo thêm [Kịch bản demo](docs/KICH_BAN_DEMO.md).
